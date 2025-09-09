@@ -1,9 +1,3 @@
-"""
-This is a simple angentless example of using Langchain with ollama model and SerpAPI to make serches. Keywords are used
-to determine if a web search is needed
-"""
-
-
 import os
 from dotenv import load_dotenv
 from langchain_community.utilities import SerpAPIWrapper
@@ -25,22 +19,33 @@ class OllamaSearchAssistant:
         Initialize the assistant with Ollama model and search tool.
 
         Args:
-            model_name: Name of the Ollama model to use
+            model_name: Name of the Ollama model to use for responses
             temperature: Creativity level (0.0 to 1.0)
         """
         self.search = SerpAPIWrapper()
+
+        # Main LLM for response generation
         self.llm = ChatOllama(
             model=model_name,
             temperature=temperature,
             base_url="http://localhost:11434"
         )
+
+        # Phi-3-mini for query enhancement - better at instruction following
+        self.enhancement_llm = ChatOllama(
+            model="phi3:3.8b",  # Much better at instruction following
+            temperature=0.1,  # Low temperature for predictable enhancements
+            base_url="http://localhost:11434"
+        )
+
         self.memory = ConversationBufferMemory(
             memory_key="chat_history",
             return_messages=True
         )
+
     def needs_web_search(self, query):
         """
-        Determine if a query likely requires current web information.W
+        Determine if a query likely requires current web information.
         """
         search_keywords = [
             'weather', 'current', 'today', 'recent', 'latest', 'news',
@@ -71,7 +76,7 @@ class OllamaSearchAssistant:
             messages.append(("system", """You are a helpful AI assistant. Use the conversation history to maintain context.
                    Provide clear, concise responses based on your knowledge."""))
 
-            # Add conversation history
+        # Add conversation history
         messages.extend(chat_history)
 
         # Add current query with search results if available
@@ -81,7 +86,7 @@ class OllamaSearchAssistant:
         else:
             messages.append(HumanMessage(content=query))
 
-            # Invoke the LLM directly with the messages
+        # Invoke the main LLM with the messages
         response = self.llm.invoke(messages)
 
         return response.content
@@ -90,23 +95,26 @@ class OllamaSearchAssistant:
         """
         Process a user query and return a response.
         """
-        print(f"🔍 Query: {query}")
+        print(f"🔍 Original query: {query}")
         print("-" * 60)
-        query = self.enhance_query_with_context(query)
+
+        # Enhance query with context using Phi-3
+        enhanced_query = self.enhance_query_with_context(query)
 
         try:
-            # Determine if we need web search
-            if self.needs_web_search(query):
+            # Determine if we need web search using the ENHANCED query
+            if self.needs_web_search(enhanced_query):
                 print("🌐 Searching for current information...")
-                search_results = self.search.run(query)
+                search_results = self.search.run(enhanced_query)
 
                 print(f"📊 Search completed. Generating response...")
+                # Use original query for response generation to maintain context
                 response = self.generate_response(query, search_results)
             else:
                 print("💭 Using model's knowledge...")
                 response = self.generate_response(query)
 
-            # Save to conversation memory
+            # Save to conversation memory with original query
             self.memory.save_context({"input": query}, {"output": response})
 
             return response
@@ -118,7 +126,8 @@ class OllamaSearchAssistant:
 
     def enhance_query_with_context(self, query):
         """
-        Enhance the search query with context from conversation history
+        Enhance the search query with context from conversation history using Phi-3.
+        Phi-3 is much better at instruction following than TinyLlama.
         """
         # Get conversation history
         history = self.memory.load_memory_variables({})
@@ -131,30 +140,56 @@ class OllamaSearchAssistant:
         # Extract the last few messages for context
         context_messages = []
         for msg in chat_history[-4:]:  # Last 2 exchanges (4 messages)
-            context_messages.append(f"{msg.type}: {msg.content}")
+            # Keep context concise to avoid overwhelming the model
+            content = msg.content
+            if len(content) > 100:
+                content = content[:100] + "..."
+            context_messages.append(f"{msg.type}: {content}")
 
         context_text = "\n".join(context_messages)
 
-        # Create a prompt to help the LLM understand the context
-        enhancement_prompt = f"""Based on the recent conversation context below, please enhance the user's current query to make it more specific and contextually relevant for a web search. Return only the enhanced query, nothing else.
+        # Create a clear, directive prompt for Phi-3
+        enhancement_prompt = f"""Transform this query into a better web search query based on the conversation context.
+Return ONLY the enhanced search query, no other text or explanations.
 
-    Recent Conversation:
-    {context_text}
+Conversation context:
+{context_text}
 
-    Current User Query: {query}
+Original query: "{query}"
 
-    Enhanced Search Query:"""
+Enhanced search query:"""
 
         try:
-            # Use the LLM to enhance the query
-            enhanced_query = self.llm.invoke(enhancement_prompt).content.strip()
+            # Use Phi-3 for enhancement (not the main LLM)
+            response = self.enhancement_llm.invoke(enhancement_prompt)
+            enhanced_query = response.content.strip()
 
-            # Clean up the response - sometimes LLMs add explanations
+            # Clean up the response
             if "\n" in enhanced_query:
                 enhanced_query = enhanced_query.split("\n")[0].strip()
 
-            # Remove quotes if present
-            enhanced_query = enhanced_query.replace('"', '').replace("'", "")
+            # Remove quotes and ensure it's clean
+            enhanced_query = enhanced_query.replace('"', '').replace("'", "").strip()
+
+            # Remove any introductory phrases Phi-3 might add
+            intro_phrases = [
+                "sure,", "okay,", "here is", "the enhanced query:",
+                "enhanced query:", "search query:", "better query:"
+            ]
+            for phrase in intro_phrases:
+                if enhanced_query.lower().startswith(phrase):
+                    enhanced_query = enhanced_query[len(phrase):].strip()
+                    break
+
+            # Validation - ensure we have a reasonable enhanced query
+            if (not enhanced_query or
+                    enhanced_query == query or
+                    len(enhanced_query) < 3 or
+                    len(enhanced_query) > 100 or
+                    "sorry" in enhanced_query.lower() or
+                    "cannot" in enhanced_query.lower() or
+                    "i don't" in enhanced_query.lower()):
+                return query
 
             print(f"🎯 Enhanced: '{query}' → '{enhanced_query}'")
             return enhanced_query
@@ -169,6 +204,8 @@ class OllamaSearchAssistant:
         """
         self.memory.clear()
         print("🧹 Conversation memory cleared!")
+
+
 def main():
     """
     Main function to run the assistant.
@@ -181,9 +218,13 @@ def main():
         return
 
     # Initialize assistant
-    print("🚀 Initializing Ollama Search Assistant...")
+    print("🚀 Initializing Ollama Search Assistant with Phi-3 enhancement...")
     assistant = OllamaSearchAssistant(model_name="llama3:8b", temperature=0.1)
-    print("✅ Assistant ready!\n")
+    print("✅ Assistant ready! Using Llama3 for responses and Phi-3 for enhancement.\n")
+
+    # First, pull Phi-3 if not already available
+    print("💡 Make sure you have Phi-3 installed: run 'ollama pull phi3:3.8b'")
+    print("💡 Test conversation sequence: 'Weather in Tokyo' → 'What about Paris?' → 'Should I pack an umbrella?'\n")
 
     # Example queries to demonstrate different behaviors
     test_queries = [
