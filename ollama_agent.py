@@ -1,5 +1,7 @@
 import os
+import time
 from dotenv import load_dotenv
+import streamlit as st
 from langchain_community.utilities import SerpAPIWrapper
 from langchain_core.messages import HumanMessage
 from langchain_ollama import ChatOllama
@@ -95,23 +97,16 @@ class OllamaSearchAssistant:
         """
         Process a user query and return a response.
         """
-        print(f"🔍 Original query: {query}")
-        print("-" * 60)
-
         # Enhance query with context using Phi-3
         enhanced_query = self.enhance_query_with_context(query)
 
         try:
             # Determine if we need web search using the ENHANCED query
             if self.needs_web_search(enhanced_query):
-                print("🌐 Searching for current information...")
                 search_results = self.search.run(enhanced_query)
-
-                print(f"📊 Search completed. Generating response...")
                 # Use original query for response generation to maintain context
                 response = self.generate_response(query, search_results)
             else:
-                print("💭 Using model's knowledge...")
                 response = self.generate_response(query)
 
             # Save to conversation memory with original query
@@ -120,8 +115,6 @@ class OllamaSearchAssistant:
             return response
 
         except Exception as e:
-            error_msg = f"❌ Error processing query: {str(e)}"
-            print(error_msg)
             return f"I apologize, but I encountered an error: {str(e)}"
 
     def enhance_query_with_context(self, query):
@@ -191,11 +184,9 @@ Enhanced search query:"""
                     "i don't" in enhanced_query.lower()):
                 return query
 
-            print(f"🎯 Enhanced: '{query}' → '{enhanced_query}'")
             return enhanced_query
 
         except Exception as e:
-            print(f"⚠️  Enhancement failed, using original query: {e}")
             return query
 
     def clear_memory(self):
@@ -203,56 +194,63 @@ Enhanced search query:"""
         Clear the conversation memory.
         """
         self.memory.clear()
-        print("🧹 Conversation memory cleared!")
 
 
+def stream_with_effect(text, speed=0.01):
+    """Generator function for typewriter effect"""
+    for char in text:
+        yield char
+        time.sleep(speed)
+
+
+# Streamlit App
 def main():
-    """
-    Main function to run the assistant.
-    """
-    # Check if SerpAPI key is set
-    if not os.getenv("SERPAPI_API_KEY"):
-        print("❌ Error: SERPAPI_API_KEY not found in environment variables.")
-        print("   Please add it to your .env file or set it as an environment variable.")
-        print("   Get a free API key from: https://serpapi.com/")
-        return
+    st.title("🦙🔗 Ollama Search Assistant")
 
-    # Initialize assistant
-    print("🚀 Initializing Ollama Search Assistant with Phi-3 enhancement...")
-    assistant = OllamaSearchAssistant(model_name="llama3:8b", temperature=0.1)
-    print("Hi, I am your Llama assistant 🦙 You can ask me questions and I will respond to the best of my ability.\n "
-          "I can answer general questions about information up until December 2022 or use google to search for\n"
-          "current information for you. My memory retention has not been tested yet so I might lose context if the\n "
-          "conversation goes too long. How may I assist you?")
+    # Initialize session state
+    if "assistant" not in st.session_state:
+        # Check if SerpAPI key is set
+        if not os.getenv("SERPAPI_API_KEY"):
+            st.error("""❌ Error: SERPAPI_API_KEY not found in environment variables.
+                   Please add it to your .env file or set it as an environment variable.
+                   Get a free API key from: https://serpapi.com/""")
+            st.stop()
 
-    print(f"\n{'=' * 80}")
+        st.session_state.assistant = OllamaSearchAssistant(model_name="llama3:8b", temperature=0.1)
+        st.session_state.messages = []
 
-    # Interactive mode
-    while True:
-        try:
-            print("\n💬 Enter your query (or 'quit' to exit):")
-            user_query = input("> ").strip()
+    # Display chat messages
+    for message in st.session_state.messages:
+        with st.chat_message(message["role"]):
+            st.markdown(message["content"])
 
-            if user_query.lower() in ['quit', 'exit', 'q']:
-                print("👋 Goodbye!")
-                break
+    # Chat input
+    if prompt := st.chat_input("Ask me anything..."):
+        # Add user message to chat history
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        with st.chat_message("user"):
+            st.markdown(prompt)
 
-            if not user_query:
-                continue
+        # Process query and get response
+        with st.chat_message("assistant"):
+            with st.spinner("Thinking..."):
+                response = st.session_state.assistant.process_query(prompt)
 
-            # Process the query
-            response = assistant.process_query(user_query)
+            # Use typewriter effect for the response
+            st.write_stream(stream_with_effect(response))
 
-            print(f"\n✅ Response:")
-            print(f"{'=' * 50}")
-            print(response)
-            print(f"{'=' * 50}")
+        # Add assistant response to chat history
+        st.session_state.messages.append({"role": "assistant", "content": response})
 
-        except KeyboardInterrupt:
-            print("\n👋 Goodbye!")
-            break
-        except Exception as e:
-            print(f"❌ Unexpected error: {e}")
+    # Sidebar with clear conversation button
+    with st.sidebar:
+        st.header("Controls")
+
+        if st.button("Clear Conversation", type="secondary"):
+            st.session_state.assistant.clear_memory()
+            st.session_state.messages = []
+            st.success("Conversation cleared!")
+            st.rerun()
 
 
 if __name__ == "__main__":
