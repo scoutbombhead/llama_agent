@@ -220,25 +220,10 @@ def main():
     # Initialize assistant
     print("🚀 Initializing Ollama Search Assistant with Phi-3 enhancement...")
     assistant = OllamaSearchAssistant(model_name="llama3:8b", temperature=0.1)
-    print("✅ Assistant ready! Using Llama3 for responses and Phi-3 for enhancement.\n")
-
-    # First, pull Phi-3 if not already available
-    print("💡 Make sure you have Phi-3 installed: run 'ollama pull phi3:3.8b'")
-    print("💡 Test conversation sequence: 'Weather in Tokyo' → 'What about Paris?' → 'Should I pack an umbrella?'\n")
-
-    # Example queries to demonstrate different behaviors
-    test_queries = [
-        "What is the weather like in Frankfurt today?",
-        "Explain the theory of relativity in simple terms",
-        "What are the latest developments in AI?",
-        "Who wrote the novel '1984' and what is it about?",
-        "What's the current price of Bitcoin?"
-    ]
-
-    print("🧪 Testing with sample queries:\n")
-
-    for i, query in enumerate(test_queries, 1):
-        print(f"{i}. {query}")
+    print("Hi, I am your Llama assistant 🦙 You can ask me questions and I will respond to the best of my ability.\n "
+          "I can answer general questions about information up until December 2022 or use google to search for\n"
+          "current information for you. My memory retention has not been tested yet so I might lose context if the\n "
+          "conversation goes too long. How may I assist you?")
 
     print(f"\n{'=' * 80}")
 
