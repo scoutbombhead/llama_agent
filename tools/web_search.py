@@ -1,5 +1,5 @@
 from langchain_community.utilities import SerpAPIWrapper
-from config.settings import SERPAPI_API_KEY  # CHANGE THIS LINE to absolute import
+from config.settings import SERPAPI_API_KEY
 
 
 class WebSearchTool:
@@ -10,7 +10,7 @@ class WebSearchTool:
 
     def needs_web_search(self, query):
         """Determine if a query likely requires current web information."""
-        from config.settings import SEARCH_KEYWORDS  # Absolute import here too
+        from config.settings import SEARCH_KEYWORDS
 
         query_lower = query.lower()
         return any(keyword in query_lower for keyword in SEARCH_KEYWORDS)

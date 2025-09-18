@@ -10,7 +10,6 @@ SERPAPI_API_KEY = os.getenv("SERPAPI_API_KEY")
 # Model defaults
 DEFAULT_MODEL = "llama3:8b"
 DEFAULT_TEMPERATURE = 0.1
-ENHANCEMENT_MODEL = "phi3:3.8b"
 
 # Search configuration
 SEARCH_KEYWORDS = [

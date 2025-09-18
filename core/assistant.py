@@ -1,9 +1,9 @@
 from langchain_core.messages import HumanMessage
 from langchain_ollama import ChatOllama
-from tools.web_search import WebSearchTool  # Absolute import
-from core.memory import ConversationMemory  # Absolute import
-from core.query_enhancer import QueryEnhancer  # Absolute import
-from config.settings import DEFAULT_MODEL, DEFAULT_TEMPERATURE, ENHANCEMENT_MODEL, OLLAMA_BASE_URL  # Absolute import
+from tools.web_search import WebSearchTool
+from core.memory import ConversationMemory
+from config.settings import DEFAULT_MODEL, DEFAULT_TEMPERATURE, OLLAMA_BASE_URL
+import time  # Add this import
 
 
 class OllamaSearchAssistant:
@@ -12,7 +12,6 @@ class OllamaSearchAssistant:
     def __init__(self, model_name=DEFAULT_MODEL, temperature=DEFAULT_TEMPERATURE):
         self.search_tool = WebSearchTool()
         self.memory = ConversationMemory()
-        self.query_enhancer = QueryEnhancer()
 
         # Main LLM for response generation
         self.llm = ChatOllama(
@@ -21,33 +20,58 @@ class OllamaSearchAssistant:
             base_url=OLLAMA_BASE_URL
         )
 
-        # Enhancement LLM
-        self.enhancement_llm = ChatOllama(
-            model=ENHANCEMENT_MODEL,
-            temperature=0.1,
-            base_url=OLLAMA_BASE_URL
-        )
-
     def process_query(self, query):
         """Process a user query and return a response."""
-        # Enhance query with context
-        enhanced_query = self.query_enhancer.enhance_with_context(
-            query, self.memory, self.enhancement_llm
-        )
+        process_start_time = time.time()
 
         try:
-            # Determine if we need web search
-            if self.search_tool.needs_web_search(enhanced_query):
-                search_results = self.search_tool.run(enhanced_query)
+            # Time the search decision
+            search_check_time = time.time()
+            needs_search = self.search_tool.needs_web_search(query)
+            search_check_time = time.time() - search_check_time
+
+            response = None
+            search_time = 0
+            llm_time = 0
+
+            if needs_search:
+                # Time the web search
+                search_start = time.time()
+                search_results = self.search_tool.run(query)
+                search_time = time.time() - search_start
+
+                # Time the LLM response with search
+                llm_start = time.time()
                 response = self.generate_response(query, search_results)
+                llm_time = time.time() - llm_start
             else:
+                # Time the LLM response without search
+                llm_start = time.time()
                 response = self.generate_response(query)
+                llm_time = time.time() - llm_start
 
             # Save to conversation memory
             self.memory.save_context(query, response)
+
+            # Calculate total time
+            total_time = time.time() - process_start_time
+
+            # Print performance metrics
+            print(f"🚀 Performance Metrics:")
+            print(f"   - Search check: {search_check_time:.3f}s")
+            if needs_search:
+                print(f"   - Web search: {search_time:.3f}s")
+            print(f"   - LLM processing: {llm_time:.3f}s")
+            print(f"   - Total response time: {total_time:.3f}s")
+            print(f"   - Search used: {'Yes' if needs_search else 'No'}")
+            print(f"   - Query: '{query}'")
+            print("-" * 50)
+
             return response
 
         except Exception as e:
+            error_time = time.time() - process_start_time
+            print(f"❌ Error after {error_time:.2f}s: {e}")
             return f"I apologize, but I encountered an error: {str(e)}"
 
     def generate_response(self, query, search_results=None):
